@@ -123,7 +123,7 @@ def test_diff_main(tmp_path: Path, monkeypatch):
     )
     main()
 
-    data = payload(output.read_text())
+    data = payload(output.read_text(encoding="utf-8"))
     diff = data["diff"]
     assert diff["base"] == "base.austin"
     assert diff["target"] == "pr.austin"

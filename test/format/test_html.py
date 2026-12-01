@@ -25,6 +25,7 @@ import base64
 import gzip
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -336,10 +337,35 @@ def test_html_main(datapath: Path, tmp_path: Path, monkeypatch):
     )
     main()
 
-    data = payload(output.read_text())
+    data = payload(output.read_text(encoding="utf-8"))
     assert data["name"] == "mp.mojo"
     assert data["buckets"] == 50
     assert len({t["pid"] for t in data["threads"]}) == 3
+
+
+def test_html_does_not_depend_on_the_locale_encoding(datapath: Path, tmp_path: Path):
+    # The assets and the report are UTF-8. Any text I/O that relies on the
+    # locale encoding breaks on platforms where that is not UTF-8 (e.g.
+    # cp1252 on Windows), so make it an error everywhere.
+    output = tmp_path / "report.html"
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-X",
+            "warn_default_encoding",
+            "-W",
+            "error::EncodingWarning",
+            "-m",
+            "austin.format.html",
+            str(datapath / "test.mojo"),
+            str(output),
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert result.returncode == 0, result.stderr
+    assert payload(output.read_text(encoding="utf-8"))["name"] == "test.mojo"
 
 
 def test_html_main_default_output(datapath: Path, tmp_path: Path, monkeypatch):

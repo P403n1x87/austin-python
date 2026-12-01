@@ -575,8 +575,8 @@ class HtmlReport:
         data = json.dumps(self.asdict(), separators=(",", ":")).encode()
         payload = base64.b64encode(gzip.compress(data, 9, mtime=0)).decode()
 
-        template = (ASSETS / "report.html").read_text()
-        logo = (ASSETS / "logo.svg").read_text().strip()
+        template = (ASSETS / "report.html").read_text(encoding="utf-8")
+        logo = (ASSETS / "logo.svg").read_text(encoding="utf-8").strip()
         # The favicon keeps the glasses visible on dark browser tabs.
         favicon = logo.replace(
             "<g ",
@@ -589,8 +589,8 @@ class HtmlReport:
             "{{favicon}}": "data:image/svg+xml;base64,"
             + base64.b64encode(favicon.encode()).decode(),
             "{{logo}}": logo,
-            "{{style}}": (ASSETS / "report.css").read_text(),
-            "{{script}}": (ASSETS / "report.js").read_text(),
+            "{{style}}": (ASSETS / "report.css").read_text(encoding="utf-8"),
+            "{{script}}": (ASSETS / "report.js").read_text(encoding="utf-8"),
             "{{data}}": payload,
         }
         for k, v in replacements.items():
@@ -709,7 +709,7 @@ def main() -> None:
         print(f"Invalid input file: {args.input}")
         exit(1)
 
-    with output.open("w") as fout:
+    with output.open("w", encoding="utf-8") as fout:
         report.dump(fout, args.title)
 
     print(f"Report written to {output}")

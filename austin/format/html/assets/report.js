@@ -146,7 +146,7 @@
     range: null, // [b0, b1) buckets
     search: "",
     highlight: null, // frame id
-    dir: "down",
+    dir: "caller",
     zoom: [], // path of keys from the root
     tab: "flame",
     sort: { k: "self", asc: false },
@@ -368,7 +368,7 @@
       covered = new Uint8Array(N);
       for (let i = 0; i < N; i++) covered[i] = nodeMatches(i) || (parent[i] >= 0 && covered[parent[i]]) ? 1 : 0;
       overlayLabel = state.highlight !== null ? `Highlighted: ${M.fnName[state.highlight]}` : "Search matches";
-    } else if (state.dir === "down" && state.zoom.length > 1) {
+    } else if (state.dir === "caller" && state.zoom.length > 1) {
       const focus = zoomNodeId();
       if (focus !== null && M.frame[focus] >= 0) {
         covered = new Uint8Array(N);
@@ -483,7 +483,7 @@
       value: state.dir === "tasks" || isDiffDir() ? 0 : cur.grand, self: 0, children: [], parent: null,
     };
 
-    if (state.dir === "down") {
+    if (state.dir === "caller") {
       const build = (i, into) => {
         const n = {
           key: `f${frame[i]}`, kind: "frame", frame: frame[i], id: i,
@@ -508,7 +508,7 @@
     } else if (isDiffDir()) {
       buildDiffFlame(root);
     } else {
-      // Bottom-up: merge the reversed stacks of every node with own value.
+      // Callee order: merge the reversed stacks of every node with own value.
       const maps = new Map();
       const child = (n, f) => {
         let mp = maps.get(n);
@@ -621,7 +621,7 @@
   }
 
   function zoomNodeId() {
-    // Resolve the zoom path against the full (unfiltered) top-down tree.
+    // Resolve the zoom path against the full (unfiltered) caller-order tree.
     let node = null;
     for (let k = 1; k < state.zoom.length; k++) {
       const key = state.zoom[k];
@@ -2227,8 +2227,8 @@
       $("range-label").textContent = `${fmtIdx(i0)} – ${fmtIdx(i1)} (${fmtSpan(i0, i1)})`;
     }
     if (opts.keepTree) {
-      // Zooming changes the timeline overlay only in top-down mode.
-      if (state.dir === "down" && !matchFrame) {
+      // Zooming changes the timeline overlay only in caller order.
+      if (state.dir === "caller" && !matchFrame) {
         compute();
         buildFlameTree();
       }

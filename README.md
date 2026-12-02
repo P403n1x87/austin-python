@@ -173,9 +173,10 @@ mojo2html myscript.mojo report.html --title "PR #123: faster parser"
 
 The report contains
 
-- an interactive **flame graph**, top-down or bottom-up, with click-to-zoom,
-  breadcrumbs, search (by function, file or `file:line`) and hot-line
-  breakdowns in the tooltips;
+- an interactive **flame graph**, in caller order (from the entry points down
+  to the functions they call) or callee order (from where time is spent down
+  to the callers), with click-to-zoom, breadcrumbs, search (by function, file
+  or `file:line`) and hot-line breakdowns in the tooltips;
 - a **top** view of the functions by own and total time (recursive calls are
   counted once), with callers and callees;
 - a **timeline** of the samples: drag on it to restrict every view to a time

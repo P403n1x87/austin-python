@@ -75,8 +75,8 @@
   <section class="card view" id="view-flame" hidden>
     <div class="card-head">
       <div class="segmented" id="flame-dir" role="group" aria-label="Flame graph direction">
-        <button type="button" data-v="down" class="on" title="Callers above callees">Top-down</button>
-        <button type="button" data-v="up" title="Leaf functions at the top, callers below">Bottom-up</button>
+        <button type="button" data-v="caller" class="on" title="Caller order: from the entry points at the top down to the functions they call">Caller</button>
+        <button type="button" data-v="callee" title="Callee order: from the functions where time is spent at the top down to their callers">Callee</button>
         <button type="button" data-v="tasks" id="flame-dir-tasks" hidden title="asyncio tasks and their coroutine chains, by task time">Tasks</button>
         <button type="button" data-v="dplus" class="diff-only" hidden title="Where the input spends more than the base (Δ⁺)">Δ⁺ More</button>
         <button type="button" data-v="dminus" class="diff-only" hidden title="Where the input spends less than the base (Δ⁻)">Δ⁻ Less</button>

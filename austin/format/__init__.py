@@ -1,11 +1,12 @@
-from contextlib import contextmanager
-from contextlib import nullcontext
-from enum import Enum
+import io
 import os
-from pathlib import Path
 import sys
 import threading
 import typing as t
+from contextlib import contextmanager
+from contextlib import nullcontext
+from enum import Enum
+from pathlib import Path
 
 from austin.events import AustinEventIterator
 
@@ -76,6 +77,44 @@ def stderr_progress(label: str) -> t.Optional[ProgressCallback]:
     return on_progress
 
 
+# The path that stands for the standard input
+STDIN = "-"
+
+
+class _Prefixed(io.RawIOBase):
+    """A raw stream that replays a prefix before the rest of a stream."""
+
+    def __init__(self, prefix: bytes, stream: t.BinaryIO) -> None:
+        self._prefix = prefix
+        self._stream = stream
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: t.Any) -> int:
+        if self._prefix:
+            n = min(len(buffer), len(self._prefix))
+            buffer[:n], self._prefix = self._prefix[:n], self._prefix[n:]
+            return n
+        data = self._stream.read(len(buffer))
+        buffer[: len(data)] = data
+        return len(data)
+
+
+def _sniff(stream: t.BinaryIO) -> t.Tuple[t.BinaryIO, bool]:
+    """Tell whether a non-seekable stream is MOJO, without consuming it."""
+    prefix = b""
+    while len(prefix) < len(MOJO_MAGIC):
+        chunk = stream.read(len(MOJO_MAGIC) - len(prefix))
+        if not chunk:
+            break
+        prefix += chunk
+    return (
+        t.cast(t.BinaryIO, io.BufferedReader(_Prefixed(prefix, stream))),
+        prefix == MOJO_MAGIC,
+    )
+
+
 @contextmanager
 def open_profile(
     path: t.Union[str, Path], on_progress: t.Optional[ProgressCallback] = None
@@ -85,9 +124,22 @@ def open_profile(
     The format is detected from the content of the file. The returned event
     iterator is only valid within the context. If ``on_progress`` is given, it
     is called with the fraction of the file read so far (see `file_progress`).
+
+    A path of ``-`` reads the profile from the standard input, e.g. when the
+    output of Austin is piped. Progress is not reported in this case, as the
+    size of the input is not known.
     """
     from austin.format.collapsed_stack import AustinFileReader
     from austin.format.mojo import MojoStreamReader
+
+    if str(path) == STDIN:
+        stream, is_mojo = _sniff(sys.stdin.buffer)
+        yield (
+            MojoStreamReader(stream)
+            if is_mojo
+            else AustinFileReader(io.TextIOWrapper(stream, encoding="utf-8"))
+        )
+        return
 
     with open(path, "rb") as f:
         is_mojo = f.read(len(MOJO_MAGIC)) == MOJO_MAGIC

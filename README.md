@@ -143,11 +143,12 @@ applications to see how they leverage `austin-python`.
 
 ## Format conversion
 
-As it was mentioned before, this package also comes with two scripts for format
+As it was mentioned before, this package also comes with scripts for format
 conversion, namely `austin2speedscope` and `austin2pprof`. They both take two
 mandatory arguments, that is, the input and output file. The input file can be
 either in the MOJO binary format (the default output of Austin 4) or in the
-collapsed stack format, and is detected automatically. For example, to convert
+collapsed stack format, and is detected automatically; use `-` to read it from
+the standard input. For example, to convert
 the Austin profile data file `myscript.mojo` to the Google pprof data file
 `myscript.pprof`, you can run
 
@@ -157,6 +158,67 @@ austin2pprof myscript.mojo myscript.pprof
 
 The package also provide the `austin-compress` utility to compress the Austin
 raw samples by aggregation.
+
+## Shareable HTML reports
+
+The `mojo2html` script turns a profile into a single, self-contained HTML file
+that opens in any modern browser with no network access. It is designed to be
+compact (the profile data is gzip-compressed and embedded in the page; a
+typical report is under 100 KB), so it can easily be shared, e.g. attached to
+a pull request, or published as a CI artifact.
+
+~~~ bash
+mojo2html myscript.mojo              # writes myscript.html
+mojo2html myscript.mojo report.html --title "PR #123: faster parser"
+~~~
+
+Use `-` as the input to read the profile from the standard input, e.g. to pipe
+the output of Austin straight into a report (an output file is then required):
+
+~~~ bash
+austin -P python myscript.py | mojo2html - report.html
+~~~
+
+The report contains
+
+- an interactive **flame graph**, in caller order (from the entry points down
+  to the functions they call) or callee order (from where time is spent down
+  to the callers), with click-to-zoom, breadcrumbs, search (by function, file
+  or `file:line`) and hot-line breakdowns in the tooltips;
+- a **top** view of the functions by own and total time (recursive calls are
+  counted once), with callers and callees;
+- a **timeline** of the samples: drag on it to restrict every view to a time
+  range;
+- filters by thread and, when the data is available, by idle/on-CPU state (in
+  `full` mode) and by garbage collection;
+- for profiles collected with `austin -g`, the share of time spent in
+  **garbage collection**, overall and per thread, a GC strip on the timeline
+  showing when collections happen, and the time in GC under each function in
+  the top view;
+- for asyncio applications profiled on Python 3.14+, a zoomable **task trace**
+  showing each task's lifetime, where it was suspended and for how long, laid out
+  along the waiter tree, and a **task flame graph** of the time tasks spend at
+  each coroutine chain.
+
+Use `--buckets` to change the resolution of the timeline (default: 400).
+
+### Differential reports
+
+Pass a baseline profile with `--base` to compare against it, e.g. to show the
+performance impact of a pull request:
+
+~~~ bash
+mojo2html pr.mojo diff.html --base main.mojo
+~~~
+
+The comparison follows the algebraic model of flame graphs of [On the
+Algebraic Properties of Flame Graphs](https://arxiv.org/abs/2301.08941): the
+difference Δ between the two profiles is split into the stacks that appeared,
+grew, disappeared and shrank, and the report shows the flame graphs of what
+increased (Δ⁺) and decreased (Δ⁻), the input profile coloured by change, and
+a table of the changed stacks. Frames are matched by file and function name,
+so code that merely moved still matches, and threads are merged, since thread
+identifiers differ from one run to another.
 
 ## Querying profiles
 

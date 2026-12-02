@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="mojo2html (austin-python)">
+<title>{{title}}</title>
+<link rel="icon" type="image/svg+xml" href="{{favicon}}">
+<style>
+{{style}}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <a class="logo" href="https://github.com/P403n1x87/austin" target="_blank" rel="noopener" title="Austin, the frame stack sampler for CPython" aria-label="Austin">{{logo}}</a>
+    <span class="mode-badge" id="mode-badge"></span>
+    <h1 id="title"></h1>
+  </div>
+  <div class="controls">
+    <label class="field" id="metric-field" hidden>
+      <span>Metric</span>
+      <select id="metric"></select>
+    </label>
+    <div class="search">
+      <input id="search" type="search" placeholder="Search function or file:line  ( / )" autocomplete="off" spellcheck="false" aria-label="Search frames">
+      <span class="search-info" id="search-info"></span>
+    </div>
+    <button class="icon-btn" id="theme" type="button" title="Toggle light/dark theme" aria-label="Toggle theme">◐</button>
+  </div>
+</header>
+
+<main id="app">
+  <div class="loading" id="loading">Decompressing profile…</div>
+
+  <section class="summary" id="summary" hidden></section>
+
+  <section class="filters" id="filters" hidden>
+    <div class="filter" id="thread-filter">
+      <button type="button" class="chip-btn" id="thread-btn" aria-haspopup="true" aria-expanded="false"></button>
+      <div class="popover" id="thread-pop" hidden></div>
+    </div>
+    <div class="segmented" id="idle-filter" hidden role="group" aria-label="Idle filter">
+      <button type="button" data-v="all" class="on">All states</button>
+      <button type="button" data-v="active">On CPU</button>
+      <button type="button" data-v="idle">Idle</button>
+    </div>
+    <div class="segmented" id="gc-filter" hidden role="group" aria-label="GC filter">
+      <button type="button" data-v="all" class="on">GC + non-GC</button>
+      <button type="button" data-v="gc">GC only</button>
+      <button type="button" data-v="nogc">No GC</button>
+    </div>
+    <div class="range-chip" id="range-chip" hidden>
+      <span id="range-label"></span>
+      <button type="button" id="range-clear" aria-label="Clear time range">✕</button>
+    </div>
+  </section>
+
+  <section class="card timeline-card" id="timeline-card" hidden>
+    <div class="card-head">
+      <h2>Timeline</h2>
+      <div class="legend" id="timeline-legend"></div>
+      <span class="hint">drag to select a time range</span>
+    </div>
+    <div class="timeline" id="timeline"></div>
+  </section>
+
+  <nav class="tabs" id="tabs" hidden role="tablist">
+    <button type="button" role="tab" data-tab="flame" class="on">Flame graph</button>
+    <button type="button" role="tab" data-tab="top">Top</button>
+    <button type="button" role="tab" data-tab="tasks" id="tasks-tab" hidden>Tasks</button>
+    <button type="button" role="tab" data-tab="diff" id="diff-tab" class="diff-only" hidden>Diff</button>
+  </nav>
+
+  <section class="card view" id="view-flame" hidden>
+    <div class="card-head">
+      <div class="segmented" id="flame-dir" role="group" aria-label="Flame graph direction">
+        <button type="button" data-v="caller" class="on" title="Caller order: from the entry points at the top down to the functions they call">Caller</button>
+        <button type="button" data-v="callee" title="Callee order: from the functions where time is spent at the top down to their callers">Callee</button>
+        <button type="button" data-v="tasks" id="flame-dir-tasks" hidden title="asyncio tasks and their coroutine chains, by task time">Tasks</button>
+        <button type="button" data-v="dplus" class="diff-only" hidden title="Where the input spends more than the base (Δ⁺)">Δ⁺ More</button>
+        <button type="button" data-v="dminus" class="diff-only" hidden title="Where the input spends less than the base (Δ⁻)">Δ⁻ Less</button>
+        <button type="button" data-v="dinput" class="diff-only" hidden title="The input profile, coloured by change from the base">Δ on input</button>
+      </div>
+      <div class="segmented" id="diff-part" hidden role="group" aria-label="Component of the difference"></div>
+      <nav class="crumbs" id="crumbs" aria-label="Zoom path"></nav>
+      <span class="range-chip highlight-chip" id="highlight-chip" hidden>
+        <span>Highlighted: <code id="highlight-name"></code></span>
+        <button type="button" id="highlight-clear" aria-label="Clear the highlight">✕</button>
+      </span>
+      <button type="button" class="btn" id="reset-zoom" title="Reset zoom (Esc)">Reset zoom</button>
+    </div>
+    <div class="legend flame-legend" id="flame-legend" hidden></div>
+    <div class="flame-wrap" id="flame-wrap">
+      <canvas id="flame"></canvas>
+    </div>
+    <div class="statusbar" id="flame-status">&nbsp;</div>
+  </section>
+
+  <section class="card view" id="view-top" hidden>
+    <div class="table-wrap">
+      <table class="top" id="top-table">
+        <thead>
+          <tr>
+            <th data-k="self" class="num sorted">Own</th>
+            <th data-k="total" class="num">Total</th>
+            <th data-k="gc" class="num gc-col" title="Time spent in garbage collection under each function">In GC</th>
+            <th data-k="name">Function</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="table-note" id="top-note"></div>
+  </section>
+
+  <section class="card view" id="view-diff" hidden>
+    <div class="diff-summary" id="diff-summary"></div>
+    <div class="diff-filter" id="diff-filter" role="group" aria-label="Show changed stacks by component"></div>
+    <div class="table-wrap">
+      <table class="top diff" id="diff-table"></table>
+    </div>
+    <div class="table-note" id="diff-note"></div>
+  </section>
+
+  <section class="card view" id="view-tasks" hidden>
+    <div class="card-head">
+      <div class="legend" id="tasks-legend"></div>
+      <div class="zoom" role="group" aria-label="Task timeline zoom">
+        <button type="button" class="btn" id="tasks-out" title="Zoom out (−)" aria-label="Zoom out">−</button>
+        <button type="button" class="btn" id="tasks-in" title="Zoom in (+)" aria-label="Zoom in">+</button>
+        <button type="button" class="btn" id="tasks-reset" title="Show the whole range (0)">Reset</button>
+        <button type="button" class="btn" id="tasks-apply" title="Limit every view to the visible range">Apply to all views</button>
+        <span class="zoom-info" id="tasks-view"></span>
+      </div>
+    </div>
+    <div class="tasks-head">
+      <canvas id="tasks-axis" aria-label="Task timeline overview and axis"></canvas>
+    </div>
+    <div class="tasks-wrap" id="tasks-wrap">
+      <canvas id="tasks"></canvas>
+    </div>
+    <div class="table-note" id="tasks-hint"></div>
+    <div class="task-detail" id="task-detail"></div>
+  </section>
+</main>
+
+<div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+
+<footer class="foot" id="foot"></footer>
+
+<script type="application/octet-stream" id="profile-data">{{data}}</script>
+<script>
+{{script}}
+</script>
+</body>
+</html>

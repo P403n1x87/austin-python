@@ -360,6 +360,17 @@
     const idleF = state.idle;
     const gcF = state.gc;
 
+    // GC shares ignore the GC filter itself, so that they stay meaningful
+    // whatever it is set to, but follow every other filter.
+    const hasGC = P.flags.gc;
+    const gcSelf = new Float64Array(N);
+    const gcBucket = new Float64Array(B);
+    const allBucket = new Float64Array(B);
+    const threadGC = new Float64Array(P.threads.length);
+    const threadAll = new Float64Array(P.threads.length);
+    let gcSel = 0;
+    let allSel = 0;
+
     // What the overlay series tracks: search matches, or the zoomed node.
     updateSearch();
     let covered = null;
@@ -382,10 +393,27 @@
       if (val === 0) continue;
       const fl = s.flags[r];
       if (idleF === "active" ? fl & IDLE : idleF === "idle" ? !(fl & IDLE) : false) continue;
-      if (gcF === "gc" ? !(fl & GC) : gcF === "nogc" ? fl & GC : false) continue;
       const node = s.node[r];
       const th = threadOf[node];
       const b = s.bucket[r];
+      const isGC = fl & GC;
+      if (hasGC) {
+        const inRange = b >= b0 && b < b1;
+        if (inRange) {
+          threadAll[th] += val;
+          if (isGC) threadGC[th] += val;
+        }
+        if (sel[th]) {
+          allBucket[b] += val;
+          if (isGC) gcBucket[b] += val;
+          if (inRange) {
+            allSel += val;
+            if (isGC) gcSel += val;
+          }
+        }
+      }
+      if (gcF === "gc" ? !isGC : gcF === "nogc" ? isGC : false) continue;
+      if (isGC && sel[th] && b >= b0 && b < b1) gcSelf[node] += val;
       if (b >= b0 && b < b1) threadTotals[th] += val;
       if (!sel[th]) continue;
       timeline[b] += val;
@@ -404,14 +432,19 @@
     }
 
     cur = { m, self, total, grand, timeline, overlay, overlayLabel, threadTotals, matched };
-    cur.frames = aggregateFrames();
+    cur.frames = aggregateFrames(self, total);
+    if (hasGC) {
+      const gcTotal = gcSelf.slice();
+      for (let i = N - 1; i >= 0; i--) if (parent[i] >= 0) gcTotal[parent[i]] += gcTotal[i];
+      cur.gc = { sel: gcSel, all: allSel, bucket: gcBucket, allBucket, thread: threadGC, threadAll };
+      cur.frames.gc = aggregateFrames(gcSelf, gcTotal).total;
+    }
   }
 
   // Per-function own and total values. Totals count each function at most
   // once per stack, so that recursion does not inflate them.
-  function aggregateFrames() {
+  function aggregateFrames(self, total) {
     const { N, nF, parent, frame, end } = M;
-    const { self, total } = cur;
     const selfF = new Float64Array(nF);
     const totalF = new Float64Array(nF);
     const onPath = new Int32Array(nF);
@@ -934,12 +967,15 @@
       rows.push(f);
     }
     const { k, asc } = state.sort;
+    const gc = cur.frames.gc;
     const cmp =
       k === "name"
         ? (a, b) => M.fnName[a].localeCompare(M.fnName[b])
         : k === "self"
           ? (a, b) => self[a] - self[b] || total[a] - total[b]
-          : (a, b) => total[a] - total[b] || self[a] - self[b];
+          : k === "gc" && gc
+            ? (a, b) => gc[a] - gc[b] || total[a] - total[b]
+            : (a, b) => total[a] - total[b] || self[a] - self[b];
     rows.sort((a, b) => (asc ? cmp(a, b) : -cmp(a, b)));
     const count = rows.length;
     rows = rows.slice(0, MAX_TOP_ROWS);
@@ -959,10 +995,13 @@
       html.push(
         `<tr class="row${M.native[f] ? " native" : ""}${open ? " open" : ""}" data-f="${f}">` +
           `<td class="num">${bar(self[f])}</td><td class="num">${bar(total[f])}</td>` +
+          (gc
+            ? `<td class="num" title="${total[f] ? `${fmtPct(gc[f] / total[f])} of its total is spent in GC` : ""}">${bar(gc[f])}</td>`
+            : "") +
           `<td><span class="chev">▸</span><span class="fn">${esc(M.fnName[f])}</span>` +
           `<span class="file" title="${esc(M.fileName[f])}">${esc(M.fileName[f])}</span></td></tr>`,
       );
-      if (open) html.push(`<tr class="expand"><td colspan="3">${relationsHtml(f)}</td></tr>`);
+      if (open) html.push(`<tr class="expand"><td colspan="${gc ? 4 : 3}">${relationsHtml(f)}</td></tr>`);
     }
     tbody.innerHTML = html.join("");
     let note =
@@ -1042,7 +1081,10 @@
     const H = el.clientHeight - 4;
     const top = 6;
     const axisH = 16;
-    const ph = H - top - axisH;
+    // GC strip: the share of each bucket spent in garbage collection.
+    const gcH = cur.gc ? 12 : 0;
+    const gcGap = cur.gc ? 4 : 0;
+    const ph = H - top - axisH - gcH - gcGap;
     const B = M.B;
     const tl = cur.timeline;
     const ov = cur.overlay;
@@ -1071,6 +1113,19 @@
         );
       }
     }
+    if (cur.gc) {
+      const gy = top + ph + gcGap;
+      parts.push(`<rect x="0" y="${gy}" width="${W}" height="${gcH}" rx="2" fill="var(--surface-2)"/>`);
+      const { bucket: gb, allBucket: ab } = cur.gc;
+      for (let b = 0; b < B; b++) {
+        if (!(gb[b] > 0) || !(ab[b] > 0)) continue;
+        const frac = gb[b] / ab[b];
+        const inR = b >= r0 && b < r1;
+        parts.push(
+          `<rect x="${(b * bw).toFixed(2)}" y="${gy}" width="${Math.max(0.6, bw - gap).toFixed(2)}" height="${gcH}" fill="var(--gc)" opacity="${(Math.max(0.12, frac) * (inR ? 1 : 0.4)).toFixed(3)}"/>`,
+        );
+      }
+    }
     // Axis
     parts.push(`<g class="axis"><line x1="0" x2="${W}" y1="${top + ph + 0.5}" y2="${top + ph + 0.5}"/>`);
     const ticks = Math.max(2, Math.min(8, Math.floor(W / 110)));
@@ -1085,6 +1140,10 @@
 
     const lg = [`<span><i style="background:var(--series-1)"></i>${esc(cur.m.label)}</span>`];
     if (cur.overlayLabel) lg.push(`<span><i style="background:var(--series-2)"></i>${esc(cur.overlayLabel)}</span>`);
+    if (cur.gc)
+      lg.push(
+        `<span title="The strip under the bars: the darker, the larger the share of the bucket spent in garbage collection"><i class="gc-swatch"></i>GC share (strip)</span>`,
+      );
     $("timeline-legend").innerHTML = lg.join("");
     timelineGeom = { W, bw, B };
   }
@@ -1127,6 +1186,8 @@
       html += `<tr><td>${esc(cur.m.label)}</td><td>${esc(cur.m.fmt(cur.timeline[b]))}</td></tr>`;
       if (cur.overlayLabel)
         html += `<tr><td>${esc(cur.overlayLabel)}</td><td>${esc(cur.m.fmt(cur.overlay[b]))}</td><td>${fmtPct(cur.overlay[b] / cur.timeline[b])}</td></tr>`;
+      if (cur.gc)
+        html += `<tr><td>In GC</td><td>${esc(cur.m.fmt(cur.gc.bucket[b]))}</td><td>${fmtPct(cur.gc.bucket[b] / (cur.gc.allBucket[b] || 1))}</td></tr>`;
       html += "</table>";
       if (brush && start !== null) html += `<div class="lines">Selecting ${esc(fmtSpan(bucketIdx(brush[0]), bucketIdx(brush[1])))}</div>`;
       showTip(html, ev);
@@ -2089,6 +2150,11 @@
     const procs = new Set(P.threads.map((t) => t.pid)).size;
     tile("Threads", String(P.threads.length), procs > 1 ? `in ${procs} processes` : "");
     if (M.tasks.length) tile("Tasks", String(M.tasks.length), "asyncio");
+    if (P.flags.gc)
+      tiles.push(
+        `<div class="tile" id="gc-tile"><div class="k">Garbage collection</div><div class="v"></div>` +
+          `<div class="s"></div><div class="meter gc"><i></i></div></div>`,
+      );
     const ver = [md.python && `Python ${md.python}`, md.austin && `Austin ${md.austin}`].filter(Boolean);
     if (ver.length) tile("Runtime", ver[0], ver[1] || "");
 
@@ -2096,6 +2162,18 @@
       .map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`)
       .join("");
     $("summary").innerHTML = tiles.join("") + `<details class="meta"><summary>All metadata</summary><table>${meta}</table></details>`;
+  }
+
+  // The share of the current selection spent in garbage collection.
+  function renderGCTile() {
+    const el = $("gc-tile");
+    if (!el || !cur.gc) return;
+    const { sel, all } = cur.gc;
+    const share = all ? sel / all : 0;
+    el.querySelector(".v").textContent = fmtPct(share);
+    el.querySelector(".s").textContent = `${cur.m.fmt(sel)} of ${cur.m.fmt(all)}`;
+    el.querySelector(".meter i").style.width = `${Math.min(100, share * 100).toFixed(1)}%`;
+    el.title = `Share of the ${cur.m.label.toLowerCase()} of the selected threads and time range spent in garbage collection`;
   }
 
   function renderThreadFilter() {
@@ -2115,7 +2193,11 @@
         .map(
           (i) =>
             `<label><input type="checkbox" data-t="${i}" ${state.threads[i] ? "checked" : ""}>${esc(threadLabel(i))}` +
-            `<span class="share">${fmtPct(cur.threadTotals[i] / (tot || 1))}</span></label>`,
+            `<span class="share">${fmtPct(cur.threadTotals[i] / (tot || 1))}` +
+            (cur.gc
+              ? `<span class="gc-share" title="Share of this thread's ${esc(cur.m.label.toLowerCase())} spent in GC"> · GC ${fmtPct(cur.gc.thread[i] / (cur.gc.threadAll[i] || 1))}</span>`
+              : "") +
+            `</span></label>`,
         )
         .join("");
   }
@@ -2124,6 +2206,8 @@
     $("filters").hidden = false;
     $("idle-filter").hidden = !(P.flags.idle && M.mode === "full");
     $("gc-filter").hidden = !P.flags.gc;
+    $("top-table").classList.toggle("with-gc", !!P.flags.gc);
+    $("timeline").classList.toggle("with-gc", !!P.flags.gc);
     const btn = $("thread-btn");
     const pop = $("thread-pop");
     btn.onclick = () => {
@@ -2218,6 +2302,7 @@
       buildFlameTree();
     }
     renderThreadFilter();
+    renderGCTile();
     renderSearchInfo();
     const rc = $("range-chip");
     rc.hidden = !state.range;

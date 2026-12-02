@@ -141,3 +141,28 @@ def test_diff_main_mode_mismatch(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(sys, "argv", ["mojo2html", str(pr), "--base", str(base)])
     with pytest.raises(SystemExit):
         main()
+
+
+def test_diff_real_profiles(datapath: Path):
+    # Austin's target_gc.py, with and without the garbage collector.
+    base = Run.load(datapath / "gc_disabled.mojo")
+    target = Run.load(datapath / "gc.mojo")
+    diff = compare(base, target)
+
+    assert diff["mode"] == "full"
+    for metric in diff["metrics"]:
+        r = diff["values"][metric]
+        parts = components(r["base"], r["target"])
+        # Δ = (Δ⁺a + Δ⁺g) − (Δ⁻d + Δ⁻s) holds for the totals
+        assert parts.get("appeared", 0) + parts.get("grown", 0) - parts.get(
+            "disappeared", 0
+        ) - parts.get("shrunk", 0) == sum(r["target"]) - sum(r["base"])
+
+    # Collections happen in Foo.__init__, which grows the most in CPU time.
+    r = diff["values"]["cpu"]
+    growth = {
+        stack[-1][1]: b - a
+        for stack, a, b in zip(diff["stacks"], r["base"], r["target"])
+        if stack
+    }
+    assert max(growth, key=lambda k: growth[k]) == "Foo.__init__"

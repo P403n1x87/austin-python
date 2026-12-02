@@ -197,6 +197,33 @@ def test_html_full_mode_flags_and_memory():
     assert not any(f & GC for f in series["flags"])
 
 
+def test_html_gc(datapath: Path):
+    # gc.mojo was recorded with ``austin -f -g`` from Austin's target_gc.py
+    # test target, which keeps the garbage collector busy.
+    data = mojo2html(datapath / "gc.mojo").asdict()
+    series = data["series"]
+
+    assert data["flags"]["gc"]
+    assert data["metadata"]["mode"] == "full"
+
+    gc_time = sum(t for t, f in zip(series["time"], series["flags"]) if f & GC)
+    with open_profile(datapath / "gc.mojo") as events:
+        samples = [e for e in events if isinstance(e, AustinSample)]
+    assert gc_time == sum(s.metrics.time or 0 for s in samples if s.gc)
+    # Austin reports the total GC time in the metadata.
+    assert gc_time == int(data["metadata"]["gc"])
+    assert 0 < gc_time < sum(series["time"])
+
+
+def test_html_gc_flag(datapath: Path):
+    # Recorded without GC sampling: no GC filter or views in the report.
+    assert not mojo2html(datapath / "mp.mojo").asdict()["flags"]["gc"]
+    # With the GC disabled, a handful of collections still show up.
+    data = mojo2html(datapath / "gc_disabled.mojo").asdict()
+    assert data["flags"]["gc"]
+    assert 0 < sum(1 for f in data["series"]["flags"] if f & GC) < 10
+
+
 def test_html_hot_lines():
     report = HtmlReport("lines")
     for line in [

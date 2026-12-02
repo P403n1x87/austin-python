@@ -24,6 +24,7 @@
   --task-frame: #f0b37e;
   --task-edge: #b85f1c;
   --logo-glasses: #002255;
+  --gc: #6a4ce2;
   --diff-up-1: #f6cdc8;
   --diff-up-2: #ec8f84;
   --diff-up-3: #c9372c;
@@ -56,6 +57,7 @@
     --task-frame: #c7783a;
     --task-edge: #f0a868;
     --logo-glasses: #9db8ff;
+    --gc: #9887ef;
     --diff-up-1: #4d2a2a;
     --diff-up-2: #8e3a36;
     --diff-up-3: #e0514a;
@@ -88,6 +90,7 @@
   --task-frame: #c7783a;
   --task-edge: #f0a868;
   --logo-glasses: #9db8ff;
+  --gc: #9887ef;
   --diff-up-1: #4d2a2a;
   --diff-up-2: #8e3a36;
   --diff-up-3: #e0514a;
@@ -340,6 +343,13 @@ details.meta td:last-child { font-family: var(--mono); word-break: break-all; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text-2); font-size: 12px; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+
+.timeline.with-gc { height: 112px; }
+.gc-swatch { background: linear-gradient(90deg, color-mix(in srgb, var(--gc) 20%, transparent), var(--gc)); }
+.tile .meter.gc i { background: var(--gc); }
+.popover .gc-share { color: var(--text-3); }
+table.top .gc-col { display: none; }
+table.top.with-gc .gc-col { display: table-cell; }
 
 /* ---- Tabs --------------------------------------------------------------- */
 

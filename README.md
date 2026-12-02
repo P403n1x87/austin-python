@@ -183,6 +183,10 @@ The report contains
   range;
 - filters by thread and, when the data is available, by idle/on-CPU state (in
   `full` mode) and by garbage collection;
+- for profiles collected with `austin -g`, the share of time spent in
+  **garbage collection**, overall and per thread, a GC strip on the timeline
+  showing when collections happen, and the time in GC under each function in
+  the top view;
 - for asyncio applications profiled on Python 3.14+, a zoomable **task trace**
   showing each task's lifetime, where it was suspended and for how long, laid out
   along the waiter tree, and a **task flame graph** of the time tasks spend at

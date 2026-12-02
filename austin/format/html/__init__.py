@@ -57,6 +57,7 @@ from austin.events import AustinFrame
 from austin.events import AustinMetadata
 from austin.events import AustinSample
 from austin.events import AustinTask
+from austin.format import STDIN
 from austin.format import open_profile
 from austin.format import stderr_progress
 
@@ -614,17 +615,27 @@ def mojo2html(
     name: t.Optional[str] = None,
     progress: bool = False,
     prune: float = DEFAULT_PRUNE,
+    run: t.Optional[t.Any] = None,
 ) -> HtmlReport:
-    """Build an HTML report from a MOJO or collapsed stack file."""
-    path = Path(path)
-    report = HtmlReport(name or path.name, buckets, prune)
-    on_progress = stderr_progress(f"Reading {path} ...") if progress else None
+    """Build an HTML report from a MOJO or collapsed stack file.
+
+    A path of ``-`` reads the profile from the standard input. If ``run`` is
+    given (a ``austin.format.html.diff.Run``), it is fed with the same events,
+    so that the input is read only once.
+    """
+    stdin = str(path) == STDIN
+    report = HtmlReport(name or ("stdin" if stdin else Path(path).name), buckets, prune)
+    on_progress = (
+        stderr_progress(f"Reading {path} ...") if progress and not stdin else None
+    )
     with open_profile(path, on_progress) as events:
         for event in events:
             if isinstance(event, AustinSample):
                 report.add_sample(event)
             elif isinstance(event, AustinMetadata):
                 report.add_metadata(event)
+            if run is not None:
+                run.feed(event)
     return report
 
 
@@ -650,13 +661,20 @@ def main() -> None:
     arg_parser.add_argument(
         "input",
         type=Path,
-        help="The input MOJO or collapsed stack file containing Austin samples.",
+        help=(
+            "The input MOJO or collapsed stack file containing Austin samples. "
+            "Use - to read from the standard input, e.g. to pipe the output of "
+            "Austin: austin -P python app.py | mojo2html - report.html"
+        ),
     )
     arg_parser.add_argument(
         "output",
         type=Path,
         nargs="?",
-        help="The output HTML file. Defaults to the input file with .html suffix.",
+        help=(
+            "The output HTML file. Defaults to the input file with .html suffix, "
+            "and is required when reading from the standard input."
+        ),
     )
     arg_parser.add_argument(
         "--base",
@@ -690,14 +708,23 @@ def main() -> None:
 
     args = arg_parser.parse_args()
 
+    stdin = str(args.input) == STDIN
+    if stdin and args.output is None:
+        arg_parser.error("an output file is required when reading from stdin")
+    if stdin and args.base is not None and str(args.base) == STDIN:
+        arg_parser.error("the input and the base cannot both be read from stdin")
     output = args.output or args.input.with_suffix(".html")
 
     try:
-        report = mojo2html(args.input, args.buckets, progress=True, prune=args.prune)
-        if args.base is not None:
-            report.set_diff(
-                compare(Run.load(args.base), Run.load(args.input), prune=args.prune)
-            )
+        # The base is read first: if it comes from stdin, the input is a file.
+        base = Run.load(args.base) if args.base is not None else None
+        target = Run("stdin" if stdin else args.input.name) if base else None
+        report = mojo2html(
+            args.input, args.buckets, progress=True, prune=args.prune, run=target
+        )
+        if base is not None and target is not None:
+            target.check()
+            report.set_diff(compare(base, target, prune=args.prune))
     except FileNotFoundError as e:
         print(f"No such input file: {e.filename}")
         exit(1)

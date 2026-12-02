@@ -44,8 +44,10 @@ import typing as t
 from collections import Counter
 from pathlib import Path
 
+from austin.events import AustinEvent
 from austin.events import AustinMetadata
 from austin.events import AustinSample
+from austin.format import STDIN
 from austin.format import open_profile
 
 FrameKey = t.Tuple[str, str]
@@ -72,6 +74,8 @@ class Run:
         self.name = name
         self.mode = mode
         self.values: t.Dict[Stack, t.List[int]] = {}
+        self._stack_keys: t.Dict[int, Stack] = {}
+        self._frames: t.List[t.Any] = []
 
     @property
     def metrics(self) -> t.Tuple[str, ...]:
@@ -80,29 +84,38 @@ class Run:
 
     @classmethod
     def load(cls, path: t.Union[str, Path]) -> "Run":
-        """Load a run from a MOJO or collapsed stack file."""
-        path = Path(path)
-        run = cls(path.name)
-        stack_keys: t.Dict[int, Stack] = {}
+        """Load a run from a MOJO or collapsed stack file (``-`` for stdin)."""
+        run = cls("stdin" if str(path) == STDIN else Path(path).name)
         with open_profile(path) as events:
             for event in events:
-                if isinstance(event, AustinMetadata):
-                    if event.name == "mode":
-                        run.mode = event.value
-                elif isinstance(event, AustinSample):
-                    frames = event.frames or ()
-                    # Samples of repeated stacks share the frame tuple.
-                    try:
-                        stack = stack_keys[id(frames)]
-                    except KeyError:
-                        stack = tuple((f.filename, f.function) for f in frames)
-                        if len(stack_keys) > 100_000:
-                            stack_keys.clear()
-                        stack_keys[id(frames)] = stack
-                    run.add(stack, event)
-        if run.mode not in MODE_METRICS:
-            raise DiffError(f"{path}: unknown profiling mode {run.mode!r}")
+                run.feed(event)
+        run.check()
         return run
+
+    def feed(self, event: AustinEvent) -> None:
+        """Add an event to the run."""
+        if isinstance(event, AustinMetadata):
+            if event.name == "mode":
+                self.mode = event.value
+        elif isinstance(event, AustinSample):
+            frames = event.frames or ()
+            # Samples of repeated stacks share the frame tuple.
+            try:
+                stack = self._stack_keys[id(frames)]
+            except KeyError:
+                stack = tuple((f.filename, f.function) for f in frames)
+                if len(self._stack_keys) > 100_000:
+                    self._stack_keys.clear()
+                    self._frames.clear()
+                # Keep the frames alive, so that their id stays unique.
+                self._stack_keys[id(frames)] = stack
+                self._frames.append(frames)
+            self.add(stack, event)
+
+    def check(self) -> None:
+        """Check that the run can be compared."""
+        if self.mode not in MODE_METRICS:
+            raise DiffError(f"{self.name}: unknown profiling mode {self.mode!r}")
 
     def add(self, stack: Stack, sample: AustinSample) -> None:
         """Add a sample to the run."""

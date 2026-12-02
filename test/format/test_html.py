@@ -395,6 +395,73 @@ def test_html_does_not_depend_on_the_locale_encoding(datapath: Path, tmp_path: P
     assert payload(output.read_text(encoding="utf-8"))["name"] == "test.mojo"
 
 
+def run_mojo2html(stdin: Path, *args: str) -> subprocess.CompletedProcess:
+    with stdin.open("rb") as f:
+        return subprocess.run(
+            [sys.executable, "-m", "austin.format.html", *args],
+            stdin=f,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+
+
+@pytest.mark.parametrize("name", ["test.mojo", "test.austin"])
+def test_html_main_stdin(datapath: Path, tmp_path: Path, name):
+    output = tmp_path / "report.html"
+    result = run_mojo2html(datapath / name, "-", str(output))
+    assert result.returncode == 0, result.stderr
+
+    from_stdin = payload(output.read_text(encoding="utf-8"))
+    assert from_stdin.pop("name") == "stdin"
+    from_file = json.loads(json.dumps(mojo2html(datapath / name).asdict()))
+    from_file.pop("name")
+    assert from_stdin == from_file
+
+
+def test_html_main_stdin_with_base(datapath: Path, tmp_path: Path):
+    # The input from stdin, the base from a file
+    output = tmp_path / "diff.html"
+    result = run_mojo2html(
+        datapath / "gc.mojo",
+        "-",
+        str(output),
+        "--base",
+        str(datapath / "gc_disabled.mojo"),
+    )
+    assert result.returncode == 0, result.stderr
+    diff = payload(output.read_text(encoding="utf-8"))["diff"]
+    assert (diff["base"], diff["target"]) == ("gc_disabled.mojo", "stdin")
+
+    # The input from a file, the base from stdin
+    result = run_mojo2html(
+        datapath / "gc_disabled.mojo",
+        str(datapath / "gc.mojo"),
+        str(output),
+        "--base",
+        "-",
+    )
+    assert result.returncode == 0, result.stderr
+    diff = payload(output.read_text(encoding="utf-8"))["diff"]
+    assert (diff["base"], diff["target"]) == ("stdin", "gc.mojo")
+
+
+@pytest.mark.parametrize(
+    "args,error",
+    [
+        (["-"], "an output file is required"),
+        (["-", "out.html", "--base", "-"], "cannot both be read from stdin"),
+    ],
+)
+def test_html_main_stdin_errors(datapath: Path, tmp_path: Path, args, error):
+    result = run_mojo2html(
+        datapath / "test.mojo",
+        *[str(tmp_path / a) if a.endswith(".html") else a for a in args],
+    )
+    assert result.returncode != 0
+    assert error in result.stderr
+
+
 def test_html_main_default_output(datapath: Path, tmp_path: Path, monkeypatch):
     source = tmp_path / "profile.mojo"
     source.write_bytes((datapath / "test.mojo").read_bytes())

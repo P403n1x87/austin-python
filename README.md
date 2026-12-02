@@ -147,7 +147,8 @@ As it was mentioned before, this package also comes with scripts for format
 conversion, namely `austin2speedscope` and `austin2pprof`. They both take two
 mandatory arguments, that is, the input and output file. The input file can be
 either in the MOJO binary format (the default output of Austin 4) or in the
-collapsed stack format, and is detected automatically. For example, to convert
+collapsed stack format, and is detected automatically; use `-` to read it from
+the standard input. For example, to convert
 the Austin profile data file `myscript.mojo` to the Google pprof data file
 `myscript.pprof`, you can run
 
@@ -169,6 +170,13 @@ a pull request, or published as a CI artifact.
 ~~~ bash
 mojo2html myscript.mojo              # writes myscript.html
 mojo2html myscript.mojo report.html --title "PR #123: faster parser"
+~~~
+
+Use `-` as the input to read the profile from the standard input, e.g. to pipe
+the output of Austin straight into a report (an output file is then required):
+
+~~~ bash
+austin -P python myscript.py | mojo2html - report.html
 ~~~
 
 The report contains

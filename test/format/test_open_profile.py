@@ -64,3 +64,19 @@ def test_file_progress_interval(tmp_path: Path):
         time.sleep(0.1)
 
     assert 0.5 in fractions and fractions[-1] == 1.0
+
+
+@pytest.mark.parametrize("name", ["test.mojo", "test.austin"])
+def test_open_profile_stdin(datapath: Path, name, monkeypatch):
+    import io
+    import sys
+
+    data = (datapath / name).read_bytes()
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(data)))
+    with open_profile("-") as events:
+        from_stdin = [e for e in events if isinstance(e, AustinSample)]
+    with open_profile(datapath / name) as events:
+        from_file = [e for e in events if isinstance(e, AustinSample)]
+
+    assert from_stdin == from_file
+    assert len(from_stdin) == 13227
